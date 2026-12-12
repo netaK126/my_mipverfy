@@ -213,12 +213,16 @@ function intersect_per_copy_bounds(
         end
     end
 
-    # The Zonotope Bound Tightening range (one zonotope over the whole input domain, covering both copies).
-    if !isempty(n2_abs_up_bounds) && (version == "org" || version == "perturbation")
-        if m_idx >= 1 && m_idx <= length(n2_abs_up_bounds) &&
-           k_idx >= 1 && k_idx <= length(n2_abs_up_bounds[m_idx])
-            u = min(u, n2_abs_up_bounds[m_idx][k_idx])
-            l = max(l, n2_abs_down_bounds[m_idx][k_idx])
+    # The Zonotope Bound Tightening range, from the zonotope propagated over THIS COPY's own input
+    # region — the clean copy over the input box, the perturbed copy over P(x,e), part of which
+    # several encoders pin to 0. abs_bounds_for falls back to the clean pair when the perturbed
+    # pass did not run, which is sound because the clean box contains the perturbed region.
+    if version == "org" || version == "perturbation"
+        (a_up, a_dn) = abs_bounds_for(version)
+        if !isempty(a_up) && m_idx >= 1 && m_idx <= length(a_up) &&
+           k_idx >= 1 && k_idx <= length(a_up[m_idx])
+            u = min(u, a_up[m_idx][k_idx])
+            l = max(l, a_dn[m_idx][k_idx])
         end
     end
 
@@ -411,9 +415,9 @@ function relu(x::T, l::Real, u::Real)::JuMP.AffExpr where {T<:JuMPLinearType}
                 if relaxation_gap_area
                     # Method 2: triangle relaxation-gap area scoring
                     # Requires preact bounds to compute conditional intervals
-                    if m_idx <= length(n1_preact_up_bounds) && k_idx <= length(n1_preact_up_bounds[m_idx])
-                        u_pre_tmp = n1_preact_up_bounds[m_idx][k_idx]
-                        l_pre_tmp = n1_preact_down_bounds[m_idx][k_idx]
+                    if m_idx <= length(n1_preact_up_bounds_clean) && k_idx <= length(n1_preact_up_bounds_clean[m_idx])
+                        u_pre_tmp = n1_preact_up_bounds_clean[m_idx][k_idx]
+                        l_pre_tmp = n1_preact_down_bounds_clean[m_idx][k_idx]
                         lA_tmp = l_int;              uA_tmp = u_pre_tmp + u_int
                         lI_tmp = l_pre_tmp + l_int;  uI_tmp = u_int
                         relax_score = max(_tri_gap(lA_tmp, uA_tmp), _tri_gap(lI_tmp, uI_tmp))
@@ -432,11 +436,11 @@ function relu(x::T, l::Real, u::Real)::JuMP.AffExpr where {T<:JuMPLinearType}
                     a_pre = variable_by_name(model, a_pre_name)
 
                     if a_pre !== nothing &&
-                       m_idx <= length(n1_preact_up_bounds) &&
-                       k_idx <= length(n1_preact_up_bounds[m_idx])
+                       m_idx <= length(n1_preact_up_bounds_clean) &&
+                       k_idx <= length(n1_preact_up_bounds_clean[m_idx])
 
-                        u_pre = n1_preact_up_bounds[m_idx][k_idx]
-                        l_pre = n1_preact_down_bounds[m_idx][k_idx]
+                        u_pre = n1_preact_up_bounds_clean[m_idx][k_idx]
+                        l_pre = n1_preact_down_bounds_clean[m_idx][k_idx]
 
                         # Conditional intervals (paper eqs. 4 / 6)
                         lA = l_int;          uA = u_pre + u_int   # active   (a_n1_org=1)
@@ -490,10 +494,10 @@ function relu(x::T, l::Real, u::Real)::JuMP.AffExpr where {T<:JuMPLinearType}
         if n1_stability_relax_threshold >= 0 && (network_version == "n2_org" || network_version == "n2_pert")
             m_idx = layer_counter
             k_idx = neurons_names.neuron
-            if !isempty(n1_preact_up_bounds) && m_idx >= 1 && m_idx <= length(n1_preact_up_bounds) &&
-               k_idx >= 1 && k_idx <= length(n1_preact_up_bounds[m_idx])
-                n1_l = n1_preact_down_bounds[m_idx][k_idx]
-                n1_u = n1_preact_up_bounds[m_idx][k_idx]
+            if !isempty(n1_preact_up_bounds_clean) && m_idx >= 1 && m_idx <= length(n1_preact_up_bounds_clean) &&
+               k_idx >= 1 && k_idx <= length(n1_preact_up_bounds_clean[m_idx])
+                n1_l = n1_preact_down_bounds_clean[m_idx][k_idx]
+                n1_u = n1_preact_up_bounds_clean[m_idx][k_idx]
                 n1_is_stable = (n1_l >= 0.0) || (n1_u <= 0.0)
                 if n1_is_stable
                     tri_gap = _tri_gap(l, u)
