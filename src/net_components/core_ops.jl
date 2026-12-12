@@ -194,15 +194,21 @@ function intersect_per_copy_bounds(
     l = Float64(l_init)
     u = Float64(u_init)
 
-    # N_pre's proven range for the matching neuron, shifted by the difference bounds [d_down, d_up].
+    # N_pre's proven range for the matching neuron, shifted by THIS COPY's difference bounds
+    # [d_down, d_up]:
+    #   clean copy      [l, u]       := [l, u]       ∩ ([l_pre, u_pre]   + [d_down, d_up]_clean)
+    #   perturbed copy  [l^p, u^p]   := [l^p, u^p]   ∩ ([l_pre^p, u_pre^p] + [d_down, d_up]_pert)
+    # n1_neuron_bounds is already per copy (the clean copy occupies layers 1..K, the perturbed copy
+    # K+1..2K), so the difference bounds used to be the only half shared between the two.
     if !isempty(n1_neuron_bounds) && (version == "org" || version == "perturbation")
         key = (nn_layer, nn_neuron)
         if haskey(n1_neuron_bounds, key)
             (n1_u, n1_l) = n1_neuron_bounds[key]
-            if !isempty(relu_diff_up_bounds) && m_idx >= 1 && m_idx <= length(relu_diff_up_bounds) &&
-               k_idx >= 1 && k_idx <= length(relu_diff_up_bounds[m_idx])
-                u = min(u, n1_u + relu_diff_up_bounds[m_idx][k_idx])
-                l = max(l, n1_l + relu_diff_down_bounds[m_idx][k_idx])
+            (d_up, d_dn) = diff_bounds_for(version)
+            if !isempty(d_up) && m_idx >= 1 && m_idx <= length(d_up) &&
+               k_idx >= 1 && k_idx <= length(d_up[m_idx])
+                u = min(u, n1_u + d_up[m_idx][k_idx])
+                l = max(l, n1_l + d_dn[m_idx][k_idx])
             end
         end
     end
@@ -392,8 +398,8 @@ function relu(x::T, l::Real, u::Real)::JuMP.AffExpr where {T<:JuMPLinearType}
             k_idx = neurons_names.neuron  # neuron index within the layer (1-based)
             # Select the correct interval bounds for this pass
             # n2_org (transfer): diff bounds;  n2_pert / perturbation: composed/pert bounds
-            bounds_up   = (network_version == "n2_org") ? relu_diff_up_bounds   : relu_comp_up_bounds
-            bounds_down = (network_version == "n2_org") ? relu_diff_down_bounds : relu_comp_down_bounds
+            bounds_up   = (network_version == "n2_org") ? relu_diff_up_bounds_clean   : relu_comp_up_bounds
+            bounds_down = (network_version == "n2_org") ? relu_diff_down_bounds_clean : relu_comp_down_bounds
 
             if m_idx <= length(bounds_up) && k_idx <= length(bounds_up[m_idx])
                 u_int = bounds_up[m_idx][k_idx]
@@ -588,9 +594,9 @@ function relu(x::T, l::Real, u::Real)::JuMP.AffExpr where {T<:JuMPLinearType}
                 l_int = relu_n2pert_down_bounds[m_idx][k_idx]
                 # Tighter bounds via N1: composed - diff
                 if !isempty(relu_comp_up_bounds) && m_idx <= length(relu_comp_up_bounds) &&
-                   !isempty(relu_diff_up_bounds) && m_idx <= length(relu_diff_up_bounds)
-                    u_int_n1 = relu_comp_up_bounds[m_idx][k_idx] - relu_diff_down_bounds[m_idx][k_idx]
-                    l_int_n1 = relu_comp_down_bounds[m_idx][k_idx] - relu_diff_up_bounds[m_idx][k_idx]
+                   !isempty(relu_diff_up_bounds_clean) && m_idx <= length(relu_diff_up_bounds_clean)
+                    u_int_n1 = relu_comp_up_bounds[m_idx][k_idx] - relu_diff_down_bounds_clean[m_idx][k_idx]
+                    l_int_n1 = relu_comp_down_bounds[m_idx][k_idx] - relu_diff_up_bounds_clean[m_idx][k_idx]
                     u_int = min(u_int, u_int_n1)
                     l_int = max(l_int, l_int_n1)
                 end
